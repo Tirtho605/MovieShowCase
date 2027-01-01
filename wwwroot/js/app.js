@@ -556,6 +556,17 @@
         const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 400;
         if (nearBottom) loadMoreGallery();
     });
+    // Force-populate the language dropdown if it is empty
+        if (els.locale && els.locale.options.length === 0) {
+            els.locale.innerHTML = `
+                <option value="en-US">English (USA)</option>
+                <option value="de-DE">Deutsch (Deutschland)</option>
+            `;
+            els.locale.value = state.locale || 'en-US';
+        }
+        if (els.locale) {
+            els.locale.style.minWidth = '180px';
+        }
 
     // Initial load
     refreshView();
