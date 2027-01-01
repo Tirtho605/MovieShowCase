@@ -54,7 +54,6 @@
         return 0;
     }
 
-    // Simple deterministic hash from string
     function hashString(str) {
         let h = 2166136261;
         for (let i = 0; i < str.length; i++) {
@@ -64,14 +63,13 @@
         return Math.abs(h);
     }
 
-    // Deterministic tagline generator
     function getTagline(movie) {
         if (movie.tagline) return String(movie.tagline).toUpperCase();
         const taglines = [
+            'MACHINES WILL RISE.',
             'NOTHING IS WHAT IT SEEMS.',
             'THE SYSTEM WILL REMEMBER.',
             'EVERY CHOICE HAS A COST.',
-            'MACHINES WILL RISE.',
             'SILENCE IS THE ONLY WARNING.',
             'TRUST NO ONE.',
             'BEYOND THE HORIZON.'
@@ -79,29 +77,27 @@
         return taglines[hashString(movie.title || 'Movie') % taglines.length];
     }
 
-    // --- Atmospheric Monochrome Moving Cloud Background ---
+    // --- Atmospheric Monochrome Moving Cloud Background (No Letterbox) ---
     function drawStormyClouds(ctx, w, h, timeMs, seedHash) {
-        // Dark base sky gradient
         const bg = ctx.createLinearGradient(0, 0, 0, h);
-        bg.addColorStop(0, '#090b0f');
-        bg.addColorStop(0.5, '#1b2029');
-        bg.addColorStop(1, '#0b0d12');
+        bg.addColorStop(0, '#0f1217');
+        bg.addColorStop(0.55, '#2c333d');
+        bg.addColorStop(1, '#12161c');
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, w, h);
 
-        // Layered drifting clouds (fog ellipses)
-        const cloudCount = 14;
+        const cloudCount = 16;
         for (let i = 0; i < cloudCount; i++) {
-            const speed = 0.008 + (i % 4) * 0.005;
-            const drift = ((i * 97 + seedHash * 13 + timeMs * speed) % (w + 260)) - 130;
-            const y = ((i * 53 + seedHash) % h);
-            const rx = 70 + (i % 5) * 32;
-            const ry = 28 + (i % 4) * 14;
+            const speed = 0.01 + (i % 4) * 0.006;
+            const drift = ((i * 93 + seedHash * 17 + timeMs * speed) % (w + 300)) - 150;
+            const y = ((i * 47 + seedHash) % (h * 0.85));
+            const rx = 80 + (i % 5) * 34;
+            const ry = 30 + (i % 4) * 14;
 
             const grad = ctx.createRadialGradient(drift, y, 4, drift, y, rx);
-            const alpha = 0.14 + (i % 3) * 0.05;
-            grad.addColorStop(0, `rgba(210, 218, 228, ${alpha})`);
-            grad.addColorStop(0.55, `rgba(110, 120, 134, ${alpha * 0.5})`);
+            const alpha = 0.16 + (i % 3) * 0.06;
+            grad.addColorStop(0, `rgba(225, 230, 238, ${alpha})`);
+            grad.addColorStop(0.55, `rgba(130, 140, 152, ${alpha * 0.55})`);
             grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
             ctx.save();
@@ -114,55 +110,35 @@
             ctx.restore();
         }
 
-        // Subtle film grain / speckles
-        ctx.fillStyle = 'rgba(255,255,255,0.035)';
-        for (let g = 0; g < 60; g++) {
-            const gx = (Math.sin(g * 12.9898 + timeMs * 0.05) * 43758.5453) % 1;
-            const gy = (Math.sin(g * 78.233 + timeMs * 0.07) * 43758.5453) % 1;
-            ctx.fillRect(Math.abs(gx) * w, Math.abs(gy) * h, 2, 2);
-        }
-
-        // Dark cinematic vignette
-        const vig = ctx.createRadialGradient(w / 2, h / 2, w * 0.2, w / 2, h / 2, w * 0.65);
-        vig.addColorStop(0, 'rgba(0,0,0,0)');
-        vig.addColorStop(1, 'rgba(0,0,0,0.72)');
-        ctx.fillStyle = vig;
-        ctx.fillRect(0, 0, w, h);
-
-        // Letterbox bars
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, w, 20);
-        ctx.fillRect(0, h - 20, w, 20);
+        const horizon = ctx.createLinearGradient(0, h * 0.55, 0, h);
+        horizon.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        horizon.addColorStop(1, 'rgba(5, 7, 10, 0.72)');
+        ctx.fillStyle = horizon;
+        ctx.fillRect(0, h * 0.55, w, h * 0.45);
     }
 
-    // --- Static Thumbnail Freeze Frame ---
     function drawFreezeFrame(canvas, movie) {
         const ctx = canvas.getContext('2d');
-        const w = canvas.width;
-        const h = canvas.height;
-        const seedHash = hashString(movie.title || 'Movie');
-
-        drawStormyClouds(ctx, w, h, 0, seedHash);
-
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-        ctx.font = 'bold 20px system-ui, -apple-system, sans-serif';
-        ctx.fillText((movie.title || 'MOVIE').toUpperCase().slice(0, 30), w / 2, h / 2 - 6);
-
-        ctx.fillStyle = 'rgba(203, 213, 225, 0.85)';
-        ctx.font = '11px system-ui, sans-serif';
-        ctx.fillText(`${movie.year || ''}  •  ${(movie.genre || '').toUpperCase()}`, w / 2, h / 2 + 18);
+        drawStormyClouds(ctx, canvas.width, canvas.height, 0, hashString(movie.title || 'Movie'));
     }
 
-    // --- Animated Trailer -> Real HTML5 <video controls> ---
-    async function playAnimatedTrailer(canvas, movie, progressBarEl, timeEl, playBtnEl, overlayEl) {
+    function drawCleanText(ctx, text, x, y, font, alpha = 1) {
+        ctx.save();
+        ctx.font = font;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(text, x, y);
+        ctx.restore();
+    }
+
+    // --- Exact 9-Second Trailer Sequence -> Real HTML5 <video controls> ---
+    async function playAnimatedTrailer(canvas, movie, overlayEl) {
         if (canvas._trailerRaf) cancelAnimationFrame(canvas._trailerRaf);
         if (overlayEl) overlayEl.style.display = 'none';
-        if (playBtnEl) {
-            playBtnEl.disabled = true;
-            playBtnEl.textContent = '⏳ Rendering video...';
-        }
 
         const wrapper = canvas.parentElement;
         const oldVideo = wrapper.querySelector('video');
@@ -172,12 +148,12 @@
         const ctx = canvas.getContext('2d');
         const w = canvas.width;
         const h = canvas.height;
-        const duration = 9000; // 9 seconds (matches 5–10s Task 6 requirement)
+        const duration = 9000;
         const seedHash = hashString(movie.title || 'Movie');
         const tagline = getTagline(movie);
         const titleUpper = (movie.title || 'MOVIE').toUpperCase();
+        const teaser = `${(movie.genre || 'DRAMA').toUpperCase()} IS FALLING`;
 
-        // Capture video stream + Web Audio atmospheric drone
         const stream = canvas.captureStream(30);
         let actx = null;
         try {
@@ -188,14 +164,14 @@
                 const now = actx.currentTime;
                 [65.41, 98.0, 130.81].forEach((freq) => {
                     const osc = actx.createOscillator();
+                    const filter = actx.createBiquadFilter();
                     const gain = actx.createGain();
                     osc.type = 'sawtooth';
-                    const filter = actx.createBiquadFilter();
                     filter.type = 'lowpass';
-                    filter.frequency.setValueAtTime(240, now);
+                    filter.frequency.setValueAtTime(220, now);
                     osc.frequency.setValueAtTime(freq, now);
                     gain.gain.setValueAtTime(0.001, now);
-                    gain.gain.exponentialRampToValueAtTime(0.025, now + 1.2);
+                    gain.gain.exponentialRampToValueAtTime(0.025, now + 1.0);
                     gain.gain.exponentialRampToValueAtTime(0.001, now + duration / 1000);
                     osc.connect(filter);
                     filter.connect(gain);
@@ -224,76 +200,39 @@
         const startTime = performance.now();
         if (recorder) recorder.start();
 
-        function drawGlitchText(text, x, y, font, alpha = 1, glitch = false) {
-            ctx.save();
-            ctx.font = font;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-            if (glitch) {
-                ctx.fillStyle = 'rgba(255, 80, 80, 0.55)';
-                ctx.fillText(text, x - 2, y);
-                ctx.fillStyle = 'rgba(80, 220, 255, 0.55)';
-                ctx.fillText(text, x + 2, y);
-            }
-            ctx.fillStyle = '#f8fafc';
-            ctx.fillText(text, x, y);
-            ctx.restore();
-        }
-
         function drawFrame(now) {
             const elapsed = now - startTime;
-            const p = Math.min(elapsed / duration, 1);
+            const sec = elapsed / 1000;
 
             drawStormyClouds(ctx, w, h, elapsed, seedHash);
 
-            // Scene 1 (0 - 30%): Genre + Year teaser with subtle flicker
-            if (p < 0.30) {
-                const localP = p / 0.30;
-                const a = Math.sin(localP * Math.PI);
-                const glitch = Math.sin(elapsed * 0.04) > 0.9;
-                drawGlitchText(`A ${(movie.genre || 'FEATURE').toUpperCase()} FILM`, w / 2, h / 2 - 12, 'bold 14px system-ui, sans-serif', a * 1.2, glitch);
-                drawGlitchText(`${movie.year || ''}`, w / 2, h / 2 + 12, '13px system-ui, sans-serif', a, false);
+            // 0:02 - 0:02.8: Brief scrambled uppercase teaser
+            if (sec >= 1.6 && sec < 2.8) {
+                const chars = teaser.split('').map((ch, idx) =>
+                    ((Math.floor(elapsed / 90) + idx) % 3 === 0 ? ' ' : ch)
+                ).join('');
+                drawCleanText(ctx, chars, w / 2, h / 2, '600 18px system-ui, sans-serif', 0.9);
             }
-            // Scene 2 (30% - 62%): Dramatic uppercase tagline reveal
-            else if (p < 0.62) {
-                const localP = (p - 0.30) / 0.32;
-                const a = Math.min(1, Math.sin(localP * Math.PI) * 1.4);
-                const chars = Math.ceil(tagline.length * Math.min(1, localP * 1.8));
-                const glitch = localP < 0.18 && Math.sin(elapsed * 0.06) > 0.6;
-                drawGlitchText(tagline.slice(0, chars), w / 2, h / 2, 'bold 20px system-ui, sans-serif', a, glitch);
+            // 0:04 - 0:05.8: Bold uppercase tagline
+            else if (sec >= 3.6 && sec < 5.8) {
+                drawCleanText(ctx, tagline, w / 2, h / 2, '800 24px system-ui, sans-serif', 1);
             }
-            // Scene 3 (62% - 100%): Typewriter movie Title reveal + Cast
-            else {
-                const localP = (p - 0.62) / 0.38;
-                const chars = Math.ceil(titleUpper.length * Math.min(1, localP * 1.7));
-                const cursor = localP < 0.65 && Math.floor(elapsed / 220) % 2 === 0 ? '|' : '';
-                const glitch = localP > 0.05 && localP < 0.22 && Math.sin(elapsed * 0.08) > 0.7;
-                drawGlitchText(titleUpper.slice(0, chars) + cursor, w / 2, h / 2 - 8, 'bold 24px system-ui, sans-serif', 1, glitch);
-                if (localP > 0.35) {
-                    const cast = getActorsText(movie).toUpperCase().slice(0, 44);
-                    drawGlitchText(cast, w / 2, h / 2 + 20, '10px system-ui, sans-serif', Math.min(1, (localP - 0.35) * 2), false);
-                }
+            // 0:07 - 0:09: Typewriter movie title reveal
+            else if (sec >= 6.5) {
+                const progress = Math.min(1, (sec - 6.5) / 1.4);
+                const visibleCount = Math.max(1, Math.ceil(titleUpper.length * progress));
+                const displayTitle = titleUpper.slice(0, visibleCount);
+                drawCleanText(ctx, displayTitle, w / 2, h / 2, '800 30px system-ui, sans-serif', 1);
             }
 
-            if (progressBarEl) progressBarEl.style.width = `${(p * 100).toFixed(1)}%`;
-            if (timeEl) timeEl.textContent = `0:0${Math.min(9, Math.floor(elapsed / 1000))} / 0:09`;
-
-            if (p < 1) {
+            if (elapsed < duration) {
                 canvas._trailerRaf = requestAnimationFrame(drawFrame);
             } else {
                 canvas._trailerRaf = null;
                 if (recorder && recorder.state !== 'inactive') {
                     recorder.stop();
-                } else {
-                    if (playBtnEl) {
-                        playBtnEl.disabled = false;
-                        playBtnEl.textContent = '↻ Replay Trailer';
-                    }
-                    if (overlayEl) {
-                        overlayEl.style.display = 'flex';
-                        overlayEl.querySelector('span').textContent = '↻ Replay Trailer';
-                    }
+                } else if (overlayEl) {
+                    overlayEl.style.display = 'flex';
                 }
             }
         }
@@ -307,17 +246,11 @@
                 const video = document.createElement('video');
                 video.src = url;
                 video.controls = true;
-                video.autoplay = true;
                 video.playsInline = true;
-                video.style.cssText = 'width:100%;height:auto;display:block;background:#000;';
+                video.style.cssText = 'width:100%;height:100%;display:block;object-fit:cover;background:#000;';
 
                 canvas.style.display = 'none';
                 wrapper.appendChild(video);
-
-                if (playBtnEl) {
-                    playBtnEl.disabled = false;
-                    playBtnEl.textContent = '↻ Regenerate Video';
-                }
             };
         }
 
@@ -325,10 +258,9 @@
     }
 
     // --- Reusable Trailer Widget ---
-    function createTrailerWidget(movie, width = 480, height = 250) {
+    function createTrailerWidget(movie, width = 480, height = 300) {
         const outer = document.createElement('div');
-        outer.style.width = '100%';
-        outer.style.maxWidth = `${width}px`;
+        outer.className = 'trailer-container';
 
         const wrapper = document.createElement('div');
         wrapper.className = 'trailer-wrapper';
@@ -340,33 +272,22 @@
 
         const overlay = document.createElement('div');
         overlay.className = 'trailer-play-overlay';
-        overlay.innerHTML = '<span>▶ Play Trailer</span>';
+        const playIcon = document.createElement('div');
+        playIcon.className = 'trailer-play-icon';
+        overlay.appendChild(playIcon);
 
-        const controls = document.createElement('div');
-        controls.className = 'trailer-controls';
-        const playBtn = document.createElement('button');
-        playBtn.type = 'button';
-        playBtn.textContent = '▶ Play Trailer';
-        const progress = document.createElement('div');
-        progress.className = 'trailer-progress';
-        const progressBar = document.createElement('div');
-        progressBar.className = 'trailer-progress-bar';
-        progress.appendChild(progressBar);
-        const timeEl = document.createElement('span');
-        timeEl.textContent = '0:00 / 0:09';
-
-        controls.append(playBtn, progress, timeEl);
-
-        const start = (e) => {
+        overlay.addEventListener('click', (e) => {
             e.stopPropagation();
-            playAnimatedTrailer(canvas, movie, progressBar, timeEl, playBtn, overlay);
-        };
-
-        overlay.addEventListener('click', start);
-        playBtn.addEventListener('click', start);
+            playAnimatedTrailer(canvas, movie, overlay);
+        });
 
         wrapper.append(canvas, overlay);
-        outer.append(wrapper, controls);
+
+        const badge = document.createElement('div');
+        badge.className = 'trailer-likes-badge';
+        badge.textContent = String(getLikesCount(movie));
+
+        outer.append(wrapper, badge);
         return outer;
     }
 
@@ -434,7 +355,7 @@
                 layout.style.gap = '1.25rem';
                 layout.style.alignItems = 'flex-start';
 
-                const trailerWidget = createTrailerWidget(movie, 420, 220);
+                const trailerWidget = createTrailerWidget(movie, 420, 260);
 
                 const info = document.createElement('div');
                 info.style.flex = '1';
@@ -508,7 +429,7 @@
         const card = document.createElement('div');
         card.style.cssText = 'background:#1e293b;border:1px solid #334155;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;';
 
-        const trailerWidget = createTrailerWidget(movie, 400, 210);
+        const trailerWidget = createTrailerWidget(movie, 400, 250);
 
         const body = document.createElement('div');
         body.style.cssText = 'padding:0.9rem;display:flex;flex-direction:column;gap:0.35rem;';
