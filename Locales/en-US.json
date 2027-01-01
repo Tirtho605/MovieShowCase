@@ -1,0 +1,16 @@
+{
+  "code": "en-US",
+  "label": "English (USA)",
+  "bogusLocale": "en_US",
+  "genres": ["Sci-Fi", "Action", "Thriller", "Drama", "Comedy", "Cyberpunk", "Noir", "Adventure", "Horror", "Mystery"],
+  "titlePatterns": ["The {adj} {noun}", "{adj} {noun} {suffix}", "{noun} of {noun}", "{verb} the {noun}"],
+  "titleSuffixes": ["Rising", "Zero", "Protocol", "Returns", "Plus", "Reloaded", "Horizon", "Legacy"],
+  "taglines": ["THIS FALL", "COMING SOON", "ONLY IN THEATERS", "WITNESS THE END", "NO ESCAPE", "NEXT SUMMER"],
+  "reviewTemplates": [
+    "An unforgettable {genre} experience. The cinematography really elevated {title}.",
+    "{actor} delivers a career-defining performance in this {adj} masterpiece.",
+    "A bit slow in the second act, but the finale of {title} makes it well worth the watch.",
+    "Surprisingly {adj}! I didn't expect a {genre} film from {year} to hold up this well.",
+    "Absolute cinema. {actor} and the rest of the cast have incredible chemistry."
+  ]
+}

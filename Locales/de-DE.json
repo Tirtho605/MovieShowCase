@@ -1,0 +1,16 @@
+{
+  "code": "de-DE",
+  "label": "Deutsch (Deutschland)",
+  "bogusLocale": "de",
+  "genres": ["Science-Fiction", "Action", "Thriller", "Drama", "Komödie", "Cyberpunk", "Noir", "Abenteuer", "Horror", "Krimi"],
+  "titlePatterns": ["Der {adj} {noun}", "Das {noun} von {noun}", "{adj} {noun}: {suffix}", "{verb} das {noun}"],
+  "titleSuffixes": ["Erwachen", "Protokoll", "Rückkehr", "Horizont", "Vermächtnis", "Neustart", "Stunde Null"],
+  "taglines": ["DIESEN HERBST", "DEMNÄCHST", "NUR IM KINO", "KEIN ENTKOMMEN", "NÄCHSTEN SOMMER"],
+  "reviewTemplates": [
+    "Ein unvergessliches {genre}-Erlebnis. Die Kameraarbeit hat {title} wirklich aufgewertet.",
+    "{actor} liefert in diesem {adj} Meisterwerk eine beeindruckende Leistung ab.",
+    "Im zweiten Akt etwas langsam, aber das Finale von {title} macht es absolut sehenswert.",
+    "Überraschend {adj}! Ich hätte nicht erwartet, dass ein {genre}-Film aus {year} so gut fesselt.",
+    "Großartiges Kino. {actor} und der Rest der Besetzung haben eine unglaubliche Chemie."
+  ]
+}
