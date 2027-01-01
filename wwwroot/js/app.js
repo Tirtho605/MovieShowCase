@@ -20,14 +20,13 @@
         pageSize: 10,
         isLoading: false,
         hasMore: true,
-        galleryMovies: [],
         expandedRows: new Set()
     };
 
     // --- Helpers ---
     function generate48BitSeed() {
-        const high = Math.floor(Math.random() * 0x10000); // 16 bits
-        const low = Math.floor(Math.random() * 0x100000000); // 32 bits
+        const high = Math.floor(Math.random() * 0x10000);
+        const low = Math.floor(Math.random() * 0x100000000);
         return (BigInt(high) * 4294967296n + BigInt(low)).toString();
     }
 
@@ -46,8 +45,7 @@
     }
 
     function getReviewsList(movie) {
-        if (Array.isArray(movie.reviews)) return movie.reviews;
-        return [];
+        return Array.isArray(movie.reviews) ? movie.reviews : [];
     }
 
     function getLikesCount(movie) {
@@ -56,7 +54,7 @@
         return 0;
     }
 
-    // --- Trailer Color Palette (Deterministic) ---
+    // --- Deterministic Trailer Palette ---
     function getPalette(title) {
         const palettes = [
             ['#0f172a', '#1e3a8a', '#38bdf8'],
@@ -82,12 +80,10 @@
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, w, h);
 
-        // Letterbox bars
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, w, 24);
         ctx.fillRect(0, h - 24, w, 24);
 
-        // Subtle dots
         ctx.fillStyle = accent;
         ctx.globalAlpha = 0.25;
         for (let i = 0; i < 14; i++) {
@@ -110,23 +106,33 @@
         ctx.fillText(`${movie.year || ''} • ${(movie.genre || '').toUpperCase()}`, w / 2, h / 2 + 18);
     }
 
-    // --- Animated 7-Second Trailer Engine with Optional Audio ---
-    function playAnimatedTrailer(canvas, movie, progressBarEl, timeEl, playBtnEl, overlayEl) {
+    // --- Animated Trailer -> Real HTML5 <video controls> via MediaRecorder ---
+    async function playAnimatedTrailer(canvas, movie, progressBarEl, timeEl, playBtnEl, overlayEl) {
         if (canvas._trailerRaf) cancelAnimationFrame(canvas._trailerRaf);
         if (overlayEl) overlayEl.style.display = 'none';
+        if (playBtnEl) {
+            playBtnEl.disabled = true;
+            playBtnEl.textContent = '⏳ Rendering video...';
+        }
+
+        const wrapper = canvas.parentElement;
+        const oldVideo = wrapper.querySelector('video');
+        if (oldVideo) oldVideo.remove();
+        canvas.style.display = 'block';
 
         const ctx = canvas.getContext('2d');
         const w = canvas.width;
         const h = canvas.height;
-        const duration = 7000;
-        const startTime = performance.now();
+        const duration = 6000; // 6 seconds
         const [c1, c2, accent] = getPalette(movie.title);
 
-        // Safe Web Audio API cinematic pad
+        let stream = canvas.captureStream(30);
+        let actx = null;
         try {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (AudioCtx) {
-                const actx = new AudioCtx();
+                actx = new AudioCtx();
+                const dest = actx.createMediaStreamDestination();
                 const now = actx.currentTime;
                 [110, 164.81, 220].forEach((freq) => {
                     const osc = actx.createOscillator();
@@ -134,17 +140,33 @@
                     osc.type = 'triangle';
                     osc.frequency.setValueAtTime(freq, now);
                     gain.gain.setValueAtTime(0.001, now);
-                    gain.gain.exponentialRampToValueAtTime(0.035, now + 0.8);
+                    gain.gain.exponentialRampToValueAtTime(0.04, now + 0.6);
                     gain.gain.exponentialRampToValueAtTime(0.001, now + duration / 1000);
                     osc.connect(gain);
-                    gain.connect(actx.destination);
+                    gain.connect(dest);
                     osc.start(now);
                     osc.stop(now + duration / 1000 + 0.1);
                 });
+                dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
             }
-        } catch (_) { /* audio blocked or unsupported */ }
+        } catch (_) { /* audio optional */ }
 
-        if (playBtnEl) playBtnEl.textContent = '⏸ Playing...';
+        let recorder = null;
+        const chunks = [];
+        try {
+            const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+                ? 'video/webm;codecs=vp9,opus'
+                : 'video/webm';
+            recorder = new MediaRecorder(stream, { mimeType });
+            recorder.ondataavailable = (e) => {
+                if (e.data && e.data.size > 0) chunks.push(e.data);
+            };
+        } catch (_) {
+            recorder = null;
+        }
+
+        const startTime = performance.now();
+        if (recorder) recorder.start();
 
         function drawFrame(now) {
             const elapsed = now - startTime;
@@ -156,11 +178,10 @@
             ctx.fillStyle = grad;
             ctx.fillRect(0, 0, w, h);
 
-            // Moving particles
             ctx.fillStyle = accent;
             for (let i = 0; i < 18; i++) {
-                const x = ((i * 73 + elapsed * (0.03 + (i % 4) * 0.01)) % (w + 20)) - 10;
-                const y = ((i * 41) % h) + Math.sin(elapsed * 0.002 + i) * 10;
+                const x = ((i * 73 + elapsed * (0.04 + (i % 4) * 0.01)) % (w + 20)) - 10;
+                const y = ((i * 41) % h) + Math.sin(elapsed * 0.003 + i) * 10;
                 ctx.globalAlpha = 0.28;
                 ctx.beginPath();
                 ctx.arc(x, y, 2 + (i % 3), 0, Math.PI * 2);
@@ -168,7 +189,6 @@
             }
             ctx.globalAlpha = 1;
 
-            // Letterbox bars
             ctx.fillStyle = '#000';
             ctx.fillRect(0, 0, w, 24);
             ctx.fillRect(0, h - 24, w, 24);
@@ -177,8 +197,7 @@
             ctx.textBaseline = 'middle';
 
             if (p < 0.28) {
-                const a = Math.sin((p / 0.28) * Math.PI);
-                ctx.globalAlpha = Math.min(1, a * 1.4);
+                ctx.globalAlpha = Math.min(1, Math.sin((p / 0.28) * Math.PI) * 1.4);
                 ctx.fillStyle = accent;
                 ctx.font = 'bold 14px system-ui, sans-serif';
                 ctx.fillText(`A ${(movie.genre || 'FEATURE').toUpperCase()} FILM`, w / 2, h / 2 - 14);
@@ -186,8 +205,7 @@
                 ctx.font = '13px system-ui, sans-serif';
                 ctx.fillText(`RELEASED ${movie.year || ''}`, w / 2, h / 2 + 12);
             } else if (p < 0.56) {
-                const a = Math.sin(((p - 0.28) / 0.28) * Math.PI);
-                ctx.globalAlpha = Math.min(1, a * 1.4);
+                ctx.globalAlpha = Math.min(1, Math.sin(((p - 0.28) / 0.28) * Math.PI) * 1.4);
                 ctx.fillStyle = '#fff';
                 ctx.font = 'bold 18px system-ui, sans-serif';
                 ctx.fillText('STARRING', w / 2, h / 2 - 20);
@@ -217,24 +235,54 @@
             ctx.globalAlpha = 1;
 
             if (progressBarEl) progressBarEl.style.width = `${(p * 100).toFixed(1)}%`;
-            if (timeEl) timeEl.textContent = `0:0${Math.min(7, Math.floor(elapsed / 1000))} / 0:07`;
+            if (timeEl) timeEl.textContent = `0:0${Math.min(6, Math.floor(elapsed / 1000))} / 0:06`;
 
             if (p < 1) {
                 canvas._trailerRaf = requestAnimationFrame(drawFrame);
             } else {
                 canvas._trailerRaf = null;
-                if (playBtnEl) playBtnEl.textContent = '↻ Replay Trailer';
-                if (overlayEl) {
-                    overlayEl.style.display = 'flex';
-                    overlayEl.querySelector('span').textContent = '↻ Replay Trailer';
+                if (recorder && recorder.state !== 'inactive') {
+                    recorder.stop();
+                } else {
+                    if (playBtnEl) {
+                        playBtnEl.disabled = false;
+                        playBtnEl.textContent = '↻ Replay Trailer';
+                    }
+                    if (overlayEl) {
+                        overlayEl.style.display = 'flex';
+                        overlayEl.querySelector('span').textContent = '↻ Replay Trailer';
+                    }
                 }
             }
+        }
+
+        if (recorder) {
+            recorder.onstop = () => {
+                if (actx) actx.close().catch(() => {});
+                const blob = new Blob(chunks, { type: 'video/webm' });
+                const url = URL.createObjectURL(blob);
+
+                const video = document.createElement('video');
+                video.src = url;
+                video.controls = true;
+                video.autoplay = true;
+                video.playsInline = true;
+                video.style.cssText = 'width:100%;height:auto;display:block;background:#000;';
+
+                canvas.style.display = 'none';
+                wrapper.appendChild(video);
+
+                if (playBtnEl) {
+                    playBtnEl.disabled = false;
+                    playBtnEl.textContent = '↻ Regenerate Video';
+                }
+            };
         }
 
         canvas._trailerRaf = requestAnimationFrame(drawFrame);
     }
 
-    // --- Build Reusable Trailer Widget ---
+    // --- Reusable Trailer Widget ---
     function createTrailerWidget(movie, width = 480, height = 250) {
         const outer = document.createElement('div');
         outer.style.width = '100%';
@@ -263,7 +311,7 @@
         progressBar.className = 'trailer-progress-bar';
         progress.appendChild(progressBar);
         const timeEl = document.createElement('span');
-        timeEl.textContent = '0:00 / 0:07';
+        timeEl.textContent = '0:00 / 0:06';
 
         controls.append(playBtn, progress, timeEl);
 
@@ -360,7 +408,7 @@
                     <div class="reviews-list">
                         ${reviews.length === 0
                             ? '<p style="color:#94a3b8;font-size:0.85rem;">No reviews yet.</p>'
-                            : reviews.map(r => `
+                            : reviews.map((r) => `
                                 <div style="margin-bottom:0.6rem;padding:0.5rem 0.75rem;background:#0f172a;border-radius:6px;border:1px solid #334155;">
                                     <strong>${escapeHtml(r.author || 'Viewer')}</strong>
                                     <span style="color:#fbbf24;margin-left:0.4rem;">${'★'.repeat(Math.max(1, Math.min(5, r.rating || 5)))}</span>
@@ -437,7 +485,7 @@
                 <div style="margin-bottom:0.4rem;"><strong>Likes:</strong> ${likesCount}</div>
                 ${reviews.length === 0
                     ? '<div style="color:#94a3b8;">No reviews yet.</div>'
-                    : reviews.map(r => `
+                    : reviews.map((r) => `
                         <div style="margin-bottom:0.4rem;padding:0.4rem;background:#0f172a;border-radius:5px;">
                             <strong>${escapeHtml(r.author || 'Viewer')}</strong>
                             <span style="color:#fbbf24;"> ${'★'.repeat(Math.max(1, Math.min(5, r.rating || 5)))}</span>
@@ -556,17 +604,18 @@
         const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 400;
         if (nearBottom) loadMoreGallery();
     });
-    // Force-populate the language dropdown if it is empty
-        if (els.locale && els.locale.options.length === 0) {
-            els.locale.innerHTML = `
-                <option value="en-US">English (USA)</option>
-                <option value="de-DE">Deutsch (Deutschland)</option>
-            `;
-            els.locale.value = state.locale || 'en-US';
-        }
-        if (els.locale) {
-            els.locale.style.minWidth = '180px';
-        }
+
+    // Ensure language dropdown is populated and wide enough
+    if (els.locale && els.locale.options.length === 0) {
+        els.locale.innerHTML = `
+            <option value="en-US">English (USA)</option>
+            <option value="de-DE">Deutsch (Deutschland)</option>
+        `;
+        els.locale.value = state.locale || 'en-US';
+    }
+    if (els.locale) {
+        els.locale.style.minWidth = '180px';
+    }
 
     // Initial load
     refreshView();
