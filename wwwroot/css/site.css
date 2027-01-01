@@ -122,3 +122,12 @@ tr.detail-row td { background: #0b1120; padding: 1.25rem; }
     width: 0%;
     background: #38bdf8;
 }
+select#localeSelect,
+.toolbar select {
+    min-width: 180px;
+    padding: 0.45rem 0.65rem;
+    color: #f8fafc;
+    background: #0f172a;
+    border: 1px solid #475569;
+    border-radius: 6px;
+}
