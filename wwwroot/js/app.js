@@ -1,351 +1,562 @@
-const state = {
-  locale: 'en-US',
-  seed: '982347120934812',
-  likes: 3.7,
-  reviews: 1.5,
-  view: 'table',
-  page: 1,
-  pageSize: 20,
-  loading: false,
-  galleryItems: [],
-};
+(() => {
+    const els = {
+        locale: document.getElementById('localeSelect') || document.querySelector('select[id*="locale" i], select[id*="lang" i]'),
+        seed: document.getElementById('seedInput') || document.querySelector('input[id*="seed" i]'),
+        randomSeed: document.getElementById('randomSeedBtn') || document.querySelector('button[id*="random" i], button[id*="seed" i]'),
+        likes: document.getElementById('likesInput') || document.querySelector('input[id*="like" i]'),
+        reviews: document.getElementById('reviewsInput') || document.querySelector('input[id*="review" i]'),
+        tableBtn: document.getElementById('tableViewBtn') || document.querySelector('button[data-view="table"], button[id*="table" i]'),
+        galleryBtn: document.getElementById('galleryViewBtn') || document.querySelector('button[data-view="gallery"], button[id*="gallery" i]'),
+        container: document.getElementById('contentContainer') || document.getElementById('moviesContainer') || document.querySelector('main')
+    };
 
-const els = {
-  localeSelect: document.getElementById('localeSelect'),
-  seedInput: document.getElementById('seedInput'),
-  randomSeedBtn: document.getElementById('randomSeedBtn'),
-  likesInput: document.getElementById('likesInput'),
-  likesVal: document.getElementById('likesVal'),
-  reviewsInput: document.getElementById('reviewsInput'),
-  reviewsVal: document.getElementById('reviewsVal'),
-  tableViewBtn: document.getElementById('tableViewBtn'),
-  galleryViewBtn: document.getElementById('galleryViewBtn'),
-  tableSection: document.getElementById('tableSection'),
-  gallerySection: document.getElementById('gallerySection'),
-  tableBody: document.getElementById('tableBody'),
-  prevPageBtn: document.getElementById('prevPageBtn'),
-  nextPageBtn: document.getElementById('nextPageBtn'),
-  pageIndicator: document.getElementById('pageIndicator'),
-  galleryGrid: document.getElementById('galleryGrid'),
-  scrollSentinel: document.getElementById('scrollSentinel'),
-};
+    const state = {
+        view: 'table', // 'table' | 'gallery'
+        locale: els.locale?.value || 'en-US',
+        seed: els.seed?.value || '198731105407615',
+        likes: parseFloat(els.likes?.value ?? '3.7'),
+        reviews: parseFloat(els.reviews?.value ?? '1.5'),
+        page: 1,
+        pageSize: 10,
+        isLoading: false,
+        hasMore: true,
+        galleryMovies: [],
+        expandedRows: new Set()
+    };
 
-// ---------------- Trailer Canvas & Audio Engine ----------------
-function renderTrailerFrame(canvas, recipe, progress = 0) {
-  const ctx = canvas.getContext('2d');
-  const w = (canvas.width = 640);
-  const h = (canvas.height = 360);
-  const { theme, title, tagline, leadActor } = recipe;
-
-  // Dynamic background gradient
-  const grad = ctx.createLinearGradient(0, 0, w, h);
-  grad.addColorStop(0, theme.bg1);
-  grad.addColorStop(1, theme.bg2);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-
-  // Procedural atmospheric elements (starfield / light streaks)
-  ctx.save();
-  ctx.globalAlpha = 0.25;
-  ctx.fillStyle = theme.accent;
-  const count = 28;
-  for (let i = 0; i < count; i++) {
-    const seedVal = (recipe.clips[0].clipId * 31 + i * 97) % 1000;
-    const x = ((seedVal / 1000) * w + progress * (40 + (i % 5) * 30)) % w;
-    const y = (i * 53) % h;
-    const r = 1.5 + (i % 3) * 1.2;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Letterbox cinematic bars
-  const barH = 34;
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, w, barH);
-  ctx.fillRect(0, h - barH, w, barH);
-
-  // Determine scene text for progress (0 = freeze frame shows title)
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  let displayText = title.toUpperCase();
-  let subText = `${tagline} • ${leadActor}`;
-  let alpha = 1;
-  let scale = 1;
-
-  if (progress > 0) {
-    if (progress < 0.28) {
-      displayText = tagline;
-      subText = '';
-      scale = 0.92 + progress * 0.4;
-      alpha = Math.min(1, progress / 0.1);
-    } else if (progress < 0.58) {
-      displayText = leadActor;
-      subText = 'IN';
-      scale = 1 + (progress - 0.28) * 0.25;
-      alpha = Math.min(1, (progress - 0.28) / 0.1);
-    } else {
-      displayText = title.toUpperCase();
-      subText = 'ONLY IN THEATERS';
-      scale = 0.95 + (progress - 0.58) * 0.3;
-      alpha = Math.min(1, (progress - 0.58) / 0.1);
+    // --- Helpers ---
+    function generate48BitSeed() {
+        const high = Math.floor(Math.random() * 0x10000); // 16 bits
+        const low = Math.floor(Math.random() * 0x100000000); // 32 bits
+        return (BigInt(high) * 4294967296n + BigInt(low)).toString();
     }
-  }
 
-  ctx.save();
-  ctx.translate(w / 2, h / 2);
-  ctx.scale(scale, scale);
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 34px system-ui, sans-serif';
-  ctx.fillText(displayText, 0, 0, w - 80);
-
-  if (subText) {
-    ctx.fillStyle = theme.accent;
-    ctx.font = '600 14px system-ui, sans-serif';
-    ctx.fillText(subText, 0, 38, w - 80);
-  }
-  ctx.restore();
-}
-
-function playTrailer(canvas, recipe) {
-  const start = performance.now();
-  const duration = recipe.durationMs;
-
-  // Synthesize brief cinematic drone using Web Audio API
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const actx = new AudioCtx();
-    const osc = actx.createOscillator();
-    const gain = actx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(recipe.audio.baseFreq, actx.currentTime);
-    gain.gain.setValueAtTime(0.001, actx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.06, actx.currentTime + 1.0);
-    gain.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + duration / 1000);
-    osc.connect(gain);
-    gain.connect(actx.destination);
-    osc.start();
-    osc.stop(actx.currentTime + duration / 1000);
-  } catch (_) {
-    // Audio playback blocked or unavailable
-  }
-
-  function step(now) {
-    const elapsed = now - start;
-    const progress = Math.min(1, elapsed / duration);
-    renderTrailerFrame(canvas, recipe, progress);
-    if (progress < 1) {
-      requestAnimationFrame(step);
-    } else {
-      renderTrailerFrame(canvas, recipe, 0);
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
     }
-  }
-  requestAnimationFrame(step);
-}
 
-// ---------------- Data Fetching ----------------
-async function fetchPage(page) {
-  const params = new URLSearchParams({
-    locale: state.locale,
-    seed: state.seed,
-    page: String(page),
-    pageSize: String(state.pageSize),
-    likes: String(state.likes),
-    reviews: String(state.reviews),
-  });
-  const res = await fetch(`/api/movies?${params.toString()}`);
-  return res.json();
-}
+    function getActorsText(movie) {
+        if (Array.isArray(movie.actors)) return movie.actors.join(', ');
+        if (Array.isArray(movie.cast)) return movie.cast.join(', ');
+        return String(movie.actors || movie.cast || '');
+    }
 
-async function reloadData() {
-  state.page = 1;
-  state.galleryItems = [];
-  els.pageIndicator.textContent = `Page ${state.page}`;
-  els.prevPageBtn.disabled = state.page <= 1;
+    function getReviewsList(movie) {
+        if (Array.isArray(movie.reviews)) return movie.reviews;
+        return [];
+    }
 
-  if (state.view === 'table') {
-    const data = await fetchPage(1);
-    renderTable(data.items);
-  } else {
-    els.galleryGrid.innerHTML = '';
-    window.scrollTo({ top: 0 });
-    await appendGalleryPage(1);
-  }
-}
+    function getLikesCount(movie) {
+        if (typeof movie.likes === 'number') return movie.likes;
+        if (typeof movie.likeCount === 'number') return movie.likeCount;
+        return 0;
+    }
 
-// ---------------- Table View ----------------
-function renderTable(items) {
-  els.tableBody.innerHTML = '';
-  items.forEach((movie) => {
-    const tr = document.createElement('tr');
-    tr.className = 'movie-row';
-    tr.innerHTML = `
-      <td>${movie.index}</td>
-      <td><strong>${movie.title}</strong></td>
-      <td>${movie.actors.join(', ')}</td>
-      <td>${movie.year}</td>
-      <td>${movie.genre}</td>
-    `;
+    // --- Trailer Color Palette (Deterministic) ---
+    function getPalette(title) {
+        const palettes = [
+            ['#0f172a', '#1e3a8a', '#38bdf8'],
+            ['#1e1b4b', '#581c87', '#c084fc'],
+            ['#052e16', '#065f46', '#34d399'],
+            ['#450a0a', '#991b1b', '#f87171'],
+            ['#1c1917', '#78350f', '#fbbf24']
+        ];
+        const hash = Array.from(title || 'Movie').reduce((a, c) => a + c.charCodeAt(0), 0);
+        return palettes[hash % palettes.length];
+    }
 
-    const detailTr = document.createElement('tr');
-    detailTr.className = 'detail-row hidden';
-    const td = document.createElement('td');
-    td.colSpan = 5;
+    // --- Static Freeze Frame ---
+    function drawFreezeFrame(canvas, movie) {
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width;
+        const h = canvas.height;
+        const [c1, c2, accent] = getPalette(movie.title);
 
-    const reviewsHtml = movie.reviews.length
-      ? movie.reviews.map((r) => `
-          <div class="review-card">
-            <strong>${r.author}</strong> (${'★'.repeat(r.rating)})<br/>${r.text}
-          </div>`).join('')
-      : '<p style="color:#94a3b8;">No reviews yet.</p>';
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, c1);
+        grad.addColorStop(1, c2);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
 
-    td.innerHTML = `
-      <div class="detail-layout">
-        <div class="trailer-box">
-          <canvas></canvas>
-          <div class="trailer-controls">
-            <button class="btn-play">▶ Play Trailer</button>
-            <span style="font-size:0.85rem;color:#94a3b8;">Likes: ${movie.likes}</span>
-          </div>
-        </div>
-        <div class="detail-info">
-          <h3>${movie.title} (${movie.year})</h3>
-          <p style="color:#94a3b8;margin:0.25rem 0 0.75rem;">${movie.genre} • Cast: ${movie.actors.join(', ')}</p>
-          <h4>Reviews (${movie.reviews.length})</h4>
-          <div class="reviews-list">${reviewsHtml}</div>
-        </div>
-      </div>
-    `;
-    detailTr.appendChild(td);
+        // Letterbox bars
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, w, 24);
+        ctx.fillRect(0, h - 24, w, 24);
 
-    const canvas = td.querySelector('canvas');
-    renderTrailerFrame(canvas, movie.trailer, 0);
+        // Subtle dots
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = 0.25;
+        for (let i = 0; i < 14; i++) {
+            const x = (i * 57) % w;
+            const y = 30 + ((i * 39) % (h - 60));
+            ctx.beginPath();
+            ctx.arc(x, y, 2 + (i % 3), 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1;
 
-    td.querySelector('.btn-play').addEventListener('click', (e) => {
-      e.stopPropagation();
-      playTrailer(canvas, movie.trailer);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 20px system-ui, sans-serif';
+        ctx.fillText((movie.title || 'MOVIE').toUpperCase().slice(0, 32), w / 2, h / 2 - 8);
+
+        ctx.fillStyle = accent;
+        ctx.font = '12px system-ui, sans-serif';
+        ctx.fillText(`${movie.year || ''} • ${(movie.genre || '').toUpperCase()}`, w / 2, h / 2 + 18);
+    }
+
+    // --- Animated 7-Second Trailer Engine with Optional Audio ---
+    function playAnimatedTrailer(canvas, movie, progressBarEl, timeEl, playBtnEl, overlayEl) {
+        if (canvas._trailerRaf) cancelAnimationFrame(canvas._trailerRaf);
+        if (overlayEl) overlayEl.style.display = 'none';
+
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width;
+        const h = canvas.height;
+        const duration = 7000;
+        const startTime = performance.now();
+        const [c1, c2, accent] = getPalette(movie.title);
+
+        // Safe Web Audio API cinematic pad
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+                const actx = new AudioCtx();
+                const now = actx.currentTime;
+                [110, 164.81, 220].forEach((freq) => {
+                    const osc = actx.createOscillator();
+                    const gain = actx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(0.001, now);
+                    gain.gain.exponentialRampToValueAtTime(0.035, now + 0.8);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + duration / 1000);
+                    osc.connect(gain);
+                    gain.connect(actx.destination);
+                    osc.start(now);
+                    osc.stop(now + duration / 1000 + 0.1);
+                });
+            }
+        } catch (_) { /* audio blocked or unsupported */ }
+
+        if (playBtnEl) playBtnEl.textContent = '⏸ Playing...';
+
+        function drawFrame(now) {
+            const elapsed = now - startTime;
+            const p = Math.min(elapsed / duration, 1);
+
+            const grad = ctx.createLinearGradient(0, 0, w, h);
+            grad.addColorStop(0, c1);
+            grad.addColorStop(1, c2);
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, w, h);
+
+            // Moving particles
+            ctx.fillStyle = accent;
+            for (let i = 0; i < 18; i++) {
+                const x = ((i * 73 + elapsed * (0.03 + (i % 4) * 0.01)) % (w + 20)) - 10;
+                const y = ((i * 41) % h) + Math.sin(elapsed * 0.002 + i) * 10;
+                ctx.globalAlpha = 0.28;
+                ctx.beginPath();
+                ctx.arc(x, y, 2 + (i % 3), 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            // Letterbox bars
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, w, 24);
+            ctx.fillRect(0, h - 24, w, 24);
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            if (p < 0.28) {
+                const a = Math.sin((p / 0.28) * Math.PI);
+                ctx.globalAlpha = Math.min(1, a * 1.4);
+                ctx.fillStyle = accent;
+                ctx.font = 'bold 14px system-ui, sans-serif';
+                ctx.fillText(`A ${(movie.genre || 'FEATURE').toUpperCase()} FILM`, w / 2, h / 2 - 14);
+                ctx.fillStyle = '#fff';
+                ctx.font = '13px system-ui, sans-serif';
+                ctx.fillText(`RELEASED ${movie.year || ''}`, w / 2, h / 2 + 12);
+            } else if (p < 0.56) {
+                const a = Math.sin(((p - 0.28) / 0.28) * Math.PI);
+                ctx.globalAlpha = Math.min(1, a * 1.4);
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 18px system-ui, sans-serif';
+                ctx.fillText('STARRING', w / 2, h / 2 - 20);
+                ctx.fillStyle = accent;
+                ctx.font = '13px system-ui, sans-serif';
+                ctx.fillText(getActorsText(movie).slice(0, 48), w / 2, h / 2 + 10);
+            } else if (p < 0.85) {
+                const scale = 0.92 + ((p - 0.56) / 0.29) * 0.14;
+                ctx.save();
+                ctx.translate(w / 2, h / 2);
+                ctx.scale(scale, scale);
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 22px system-ui, sans-serif';
+                ctx.fillText((movie.title || 'MOVIE').toUpperCase().slice(0, 30), 0, -6);
+                ctx.fillStyle = accent;
+                ctx.font = '12px system-ui, sans-serif';
+                ctx.fillText(`${movie.genre || ''} • ${movie.year || ''}`, 0, 20);
+                ctx.restore();
+            } else {
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 22px system-ui, sans-serif';
+                ctx.fillText('COMING SOON', w / 2, h / 2 - 8);
+                ctx.fillStyle = accent;
+                ctx.font = '13px system-ui, sans-serif';
+                ctx.fillText((movie.title || '').slice(0, 34), w / 2, h / 2 + 18);
+            }
+            ctx.globalAlpha = 1;
+
+            if (progressBarEl) progressBarEl.style.width = `${(p * 100).toFixed(1)}%`;
+            if (timeEl) timeEl.textContent = `0:0${Math.min(7, Math.floor(elapsed / 1000))} / 0:07`;
+
+            if (p < 1) {
+                canvas._trailerRaf = requestAnimationFrame(drawFrame);
+            } else {
+                canvas._trailerRaf = null;
+                if (playBtnEl) playBtnEl.textContent = '↻ Replay Trailer';
+                if (overlayEl) {
+                    overlayEl.style.display = 'flex';
+                    overlayEl.querySelector('span').textContent = '↻ Replay Trailer';
+                }
+            }
+        }
+
+        canvas._trailerRaf = requestAnimationFrame(drawFrame);
+    }
+
+    // --- Build Reusable Trailer Widget ---
+    function createTrailerWidget(movie, width = 480, height = 250) {
+        const outer = document.createElement('div');
+        outer.style.width = '100%';
+        outer.style.maxWidth = `${width}px`;
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'trailer-wrapper';
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        drawFreezeFrame(canvas, movie);
+
+        const overlay = document.createElement('div');
+        overlay.className = 'trailer-play-overlay';
+        overlay.innerHTML = '<span>▶ Play Trailer</span>';
+
+        const controls = document.createElement('div');
+        controls.className = 'trailer-controls';
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.textContent = '▶ Play Trailer';
+        const progress = document.createElement('div');
+        progress.className = 'trailer-progress';
+        const progressBar = document.createElement('div');
+        progressBar.className = 'trailer-progress-bar';
+        progress.appendChild(progressBar);
+        const timeEl = document.createElement('span');
+        timeEl.textContent = '0:00 / 0:07';
+
+        controls.append(playBtn, progress, timeEl);
+
+        const start = (e) => {
+            e.stopPropagation();
+            playAnimatedTrailer(canvas, movie, progressBar, timeEl, playBtn, overlay);
+        };
+
+        overlay.addEventListener('click', start);
+        playBtn.addEventListener('click', start);
+
+        wrapper.append(canvas, overlay);
+        outer.append(wrapper, controls);
+        return outer;
+    }
+
+    // --- API Fetch ---
+    async function fetchMovies(page) {
+        const params = new URLSearchParams({
+            locale: state.locale,
+            seed: state.seed,
+            page: String(page),
+            pageSize: String(state.pageSize),
+            likes: String(isNaN(state.likes) ? 0 : state.likes),
+            reviews: String(isNaN(state.reviews) ? 0 : state.reviews)
+        });
+
+        const res = await fetch(`/api/movies?${params.toString()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        return Array.isArray(data) ? data : (data.items || data.movies || []);
+    }
+
+    // --- Render Table View ---
+    async function renderTableView() {
+        if (!els.container) return;
+        state.isLoading = true;
+        try {
+            const movies = await fetchMovies(state.page);
+            els.container.innerHTML = '';
+
+            const table = document.createElement('table');
+            table.innerHTML = `
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Title</th>
+                        <th>Actors</th>
+                        <th>Year</th>
+                        <th>Genre</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            `;
+            const tbody = table.querySelector('tbody');
+
+            movies.forEach((movie, idx) => {
+                const indexNum = movie.index ?? ((state.page - 1) * state.pageSize + idx + 1);
+                const tr = document.createElement('tr');
+                tr.className = 'movie-row';
+                tr.innerHTML = `
+                    <td>${indexNum}</td>
+                    <td><strong>${escapeHtml(movie.title)}</strong></td>
+                    <td>${escapeHtml(getActorsText(movie))}</td>
+                    <td>${escapeHtml(movie.year)}</td>
+                    <td>${escapeHtml(movie.genre)}</td>
+                `;
+
+                const detailTr = document.createElement('tr');
+                detailTr.className = state.expandedRows.has(indexNum) ? 'detail-row' : 'detail-row hidden';
+                const detailTd = document.createElement('td');
+                detailTd.colSpan = 5;
+                detailTd.style.padding = '1rem';
+
+                const layout = document.createElement('div');
+                layout.style.display = 'flex';
+                layout.style.flexWrap = 'wrap';
+                layout.style.gap = '1.25rem';
+                layout.style.alignItems = 'flex-start';
+
+                const trailerWidget = createTrailerWidget(movie, 420, 220);
+
+                const info = document.createElement('div');
+                info.style.flex = '1';
+                info.style.minWidth = '240px';
+                const reviews = getReviewsList(movie);
+                const likesCount = getLikesCount(movie);
+
+                info.innerHTML = `
+                    <h3 style="margin-bottom:0.25rem;">${escapeHtml(movie.title)} (${escapeHtml(movie.year)})</h3>
+                    <p style="color:#94a3b8;font-size:0.9rem;margin-bottom:0.75rem;">${escapeHtml(movie.genre)} • Cast: ${escapeHtml(getActorsText(movie))}</p>
+                    <p style="margin-bottom:0.75rem;"><strong>Likes:</strong> ${likesCount}</p>
+                    <h4 style="margin-bottom:0.4rem;">Reviews (${reviews.length})</h4>
+                    <div class="reviews-list">
+                        ${reviews.length === 0
+                            ? '<p style="color:#94a3b8;font-size:0.85rem;">No reviews yet.</p>'
+                            : reviews.map(r => `
+                                <div style="margin-bottom:0.6rem;padding:0.5rem 0.75rem;background:#0f172a;border-radius:6px;border:1px solid #334155;">
+                                    <strong>${escapeHtml(r.author || 'Viewer')}</strong>
+                                    <span style="color:#fbbf24;margin-left:0.4rem;">${'★'.repeat(Math.max(1, Math.min(5, r.rating || 5)))}</span>
+                                    <p style="font-size:0.85rem;margin-top:0.2rem;color:#e2e8f0;">${escapeHtml(r.text || r.comment || '')}</p>
+                                </div>
+                            `).join('')}
+                    </div>
+                `;
+
+                layout.append(trailerWidget, info);
+                detailTd.appendChild(layout);
+                detailTr.appendChild(detailTd);
+
+                tr.addEventListener('click', () => {
+                    const isHidden = detailTr.classList.toggle('hidden');
+                    if (isHidden) state.expandedRows.delete(indexNum);
+                    else state.expandedRows.add(indexNum);
+                });
+
+                tbody.append(tr, detailTr);
+            });
+
+            const pagination = document.createElement('div');
+            pagination.className = 'pagination';
+            pagination.style.cssText = 'display:flex;align-items:center;gap:0.75rem;margin-top:1rem;';
+            pagination.innerHTML = `
+                <button type="button" id="prevPageBtn" ${state.page <= 1 ? 'disabled' : ''}>← Previous</button>
+                <span>Page ${state.page}</span>
+                <button type="button" id="nextPageBtn">Next →</button>
+            `;
+
+            pagination.querySelector('#prevPageBtn')?.addEventListener('click', () => {
+                if (state.page > 1) {
+                    state.page--;
+                    state.expandedRows.clear();
+                    renderTableView();
+                }
+            });
+            pagination.querySelector('#nextPageBtn')?.addEventListener('click', () => {
+                state.page++;
+                state.expandedRows.clear();
+                renderTableView();
+            });
+
+            els.container.append(table, pagination);
+        } catch (err) {
+            els.container.innerHTML = `<p style="color:#f87171;">Failed to load movies: ${escapeHtml(err.message)}</p>`;
+        } finally {
+            state.isLoading = false;
+        }
+    }
+
+    // --- Render Gallery View (Infinite Scroll) ---
+    function createGalleryCard(movie, indexNum) {
+        const card = document.createElement('div');
+        card.style.cssText = 'background:#1e293b;border:1px solid #334155;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;';
+
+        const trailerWidget = createTrailerWidget(movie, 400, 210);
+
+        const body = document.createElement('div');
+        body.style.cssText = 'padding:0.9rem;display:flex;flex-direction:column;gap:0.35rem;';
+
+        const reviews = getReviewsList(movie);
+        const likesCount = getLikesCount(movie);
+
+        body.innerHTML = `
+            <div style="font-weight:700;font-size:1rem;">#${indexNum} ${escapeHtml(movie.title)}</div>
+            <div style="color:#94a3b8;font-size:0.85rem;">${escapeHtml(movie.year)} • ${escapeHtml(movie.genre)}</div>
+            <div style="color:#cbd5e1;font-size:0.85rem;">${escapeHtml(getActorsText(movie))}</div>
+            <button type="button" class="toggle-meta-btn" style="margin-top:0.5rem;align-self:flex-start;padding:0.3rem 0.65rem;background:#334155;color:#f8fafc;border:1px solid #475569;border-radius:6px;cursor:pointer;font-size:0.8rem;">
+                Show Likes (${likesCount}) & Reviews (${reviews.length})
+            </button>
+            <div class="meta-details hidden" style="margin-top:0.5rem;padding-top:0.5rem;border-top:1px solid #334155;font-size:0.82rem;">
+                <div style="margin-bottom:0.4rem;"><strong>Likes:</strong> ${likesCount}</div>
+                ${reviews.length === 0
+                    ? '<div style="color:#94a3b8;">No reviews yet.</div>'
+                    : reviews.map(r => `
+                        <div style="margin-bottom:0.4rem;padding:0.4rem;background:#0f172a;border-radius:5px;">
+                            <strong>${escapeHtml(r.author || 'Viewer')}</strong>
+                            <span style="color:#fbbf24;"> ${'★'.repeat(Math.max(1, Math.min(5, r.rating || 5)))}</span>
+                            <div style="color:#e2e8f0;margin-top:0.15rem;">${escapeHtml(r.text || r.comment || '')}</div>
+                        </div>
+                    `).join('')}
+            </div>
+        `;
+
+        const toggleBtn = body.querySelector('.toggle-meta-btn');
+        const metaDetails = body.querySelector('.meta-details');
+        toggleBtn?.addEventListener('click', () => {
+            const isHidden = metaDetails.classList.toggle('hidden');
+            toggleBtn.textContent = isHidden
+                ? `Show Likes (${likesCount}) & Reviews (${reviews.length})`
+                : `Hide Likes (${likesCount}) & Reviews (${reviews.length})`;
+        });
+
+        card.append(trailerWidget, body);
+        return card;
+    }
+
+    async function loadMoreGallery() {
+        if (state.isLoading || !state.hasMore || state.view !== 'gallery') return;
+        const grid = document.getElementById('galleryGrid');
+        if (!grid) return;
+
+        state.isLoading = true;
+        try {
+            const movies = await fetchMovies(state.page);
+            if (movies.length === 0) {
+                state.hasMore = false;
+                return;
+            }
+            movies.forEach((movie, idx) => {
+                const indexNum = movie.index ?? ((state.page - 1) * state.pageSize + idx + 1);
+                grid.appendChild(createGalleryCard(movie, indexNum));
+            });
+            state.page++;
+        } catch (err) {
+            console.error('Gallery load error:', err);
+        } finally {
+            state.isLoading = false;
+        }
+    }
+
+    async function resetAndRenderGallery() {
+        if (!els.container) return;
+        state.page = 1;
+        state.hasMore = true;
+        els.container.innerHTML = '';
+
+        const grid = document.createElement('div');
+        grid.id = 'galleryGrid';
+        grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1rem;';
+        els.container.appendChild(grid);
+
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        await loadMoreGallery();
+    }
+
+    function refreshView() {
+        state.page = 1;
+        state.expandedRows.clear();
+        if (state.view === 'table') {
+            renderTableView();
+        } else {
+            resetAndRenderGallery();
+        }
+    }
+
+    // --- Event Listeners ---
+    els.locale?.addEventListener('change', (e) => {
+        state.locale = e.target.value;
+        refreshView();
     });
 
-    tr.addEventListener('click', () => {
-      detailTr.classList.toggle('hidden');
+    els.seed?.addEventListener('input', (e) => {
+        state.seed = e.target.value.trim() || '0';
+        refreshView();
     });
 
-    els.tableBody.appendChild(tr);
-    els.tableBody.appendChild(detailTr);
-  });
-}
-
-// ---------------- Gallery View ----------------
-async function appendGalleryPage(page) {
-  if (state.loading) return;
-  state.loading = true;
-  const data = await fetchPage(page);
-  state.page = page;
-  state.galleryItems.push(...data.items);
-
-  data.items.forEach((movie) => {
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.innerHTML = `
-      <canvas title="Click to play trailer"></canvas>
-      <div class="card-body">
-        <strong>#${movie.index} ${movie.title}</strong>
-        <div class="card-meta">${movie.year} • ${movie.genre}</div>
-        <div style="font-size:0.85rem;">${movie.actors.join(', ')}</div>
-        <button class="btn-play toggle-extra" style="margin-top:0.65rem;font-size:0.8rem;">
-          Show Likes (${movie.likes}) & Reviews (${movie.reviews.length})
-        </button>
-        <div class="card-extra hidden">
-          ${movie.reviews.map((r) => `<p style="margin-bottom:0.4rem;"><strong>${r.author}:</strong> ${r.text}</p>`).join('') || 'No reviews.'}
-        </div>
-      </div>
-    `;
-
-    const canvas = card.querySelector('canvas');
-    renderTrailerFrame(canvas, movie.trailer, 0);
-    canvas.addEventListener('click', () => playTrailer(canvas, movie.trailer));
-
-    card.querySelector('.toggle-extra').addEventListener('click', () => {
-      card.querySelector('.card-extra').classList.toggle('hidden');
+    els.randomSeed?.addEventListener('click', () => {
+        const newSeed = generate48BitSeed();
+        state.seed = newSeed;
+        if (els.seed) els.seed.value = newSeed;
+        refreshView();
     });
 
-    els.galleryGrid.appendChild(card);
-  });
+    els.likes?.addEventListener('input', (e) => {
+        state.likes = Math.max(0, Math.min(10, parseFloat(e.target.value) || 0));
+        refreshView();
+    });
 
-  state.loading = false;
-}
+    els.reviews?.addEventListener('input', (e) => {
+        state.reviews = Math.max(0, Math.min(10, parseFloat(e.target.value) || 0));
+        refreshView();
+    });
 
-const observer = new IntersectionObserver((entries) => {
-  if (entries[0].isIntersecting && state.view === 'gallery' && !state.loading) {
-    appendGalleryPage(state.page + 1);
-  }
-}, { rootMargin: '200px' });
-observer.observe(els.scrollSentinel);
+    els.tableBtn?.addEventListener('click', () => {
+        state.view = 'table';
+        els.tableBtn?.classList.add('active');
+        els.galleryBtn?.classList.remove('active');
+        refreshView();
+    });
 
-// ---------------- Event Listeners ----------------
-els.localeSelect.addEventListener('change', (e) => { state.locale = e.target.value; reloadData(); });
-els.seedInput.addEventListener('input', (e) => { state.seed = e.target.value || '0'; reloadData(); });
-els.randomSeedBtn.addEventListener('click', () => {
-  const bytes = new Uint32Array(2);
-  crypto.getRandomValues(bytes);
-  const randSeed = (BigInt(bytes[0]) << 16n | BigInt(bytes[1] & 0xffff)).toString();
-  els.seedInput.value = randSeed;
-  state.seed = randSeed;
-  reloadData();
-});
-els.likesInput.addEventListener('input', (e) => {
-  state.likes = parseFloat(e.target.value) || 0;
-  els.likesVal.textContent = state.likes;
-  reloadData();
-});
-els.reviewsInput.addEventListener('input', (e) => {
-  state.reviews = parseFloat(e.target.value) || 0;
-  els.reviewsVal.textContent = state.reviews;
-  reloadData();
-});
+    els.galleryBtn?.addEventListener('click', () => {
+        state.view = 'gallery';
+        els.galleryBtn?.classList.add('active');
+        els.tableBtn?.classList.remove('active');
+        refreshView();
+    });
 
-els.tableViewBtn.addEventListener('click', () => {
-  state.view = 'table';
-  els.tableViewBtn.classList.add('active');
-  els.galleryViewBtn.classList.remove('active');
-  els.tableSection.classList.remove('hidden');
-  els.gallerySection.classList.add('hidden');
-  reloadData();
-});
+    window.addEventListener('scroll', () => {
+        if (state.view !== 'gallery') return;
+        const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 400;
+        if (nearBottom) loadMoreGallery();
+    });
 
-els.galleryViewBtn.addEventListener('click', () => {
-  state.view = 'gallery';
-  els.galleryViewBtn.classList.add('active');
-  els.tableViewBtn.classList.remove('active');
-  els.gallerySection.classList.remove('hidden');
-  els.tableSection.classList.add('hidden');
-  reloadData();
-});
-
-els.prevPageBtn.addEventListener('click', async () => {
-  if (state.page <= 1) return;
-  state.page -= 1;
-  els.pageIndicator.textContent = `Page ${state.page}`;
-  els.prevPageBtn.disabled = state.page <= 1;
-  const data = await fetchPage(state.page);
-  renderTable(data.items);
-});
-
-els.nextPageBtn.addEventListener('click', async () => {
-  state.page += 1;
-  els.pageIndicator.textContent = `Page ${state.page}`;
-  els.prevPageBtn.disabled = false;
-  const data = await fetchPage(state.page);
-  renderTable(data.items);
-});
-
-// ---------------- Init ----------------
-(async function init() {
-  const res = await fetch('/api/locales');
-  const locales = await res.json();
-  els.localeSelect.innerHTML = locales.map((l) => `<option value="${l.code}">${l.label}</option>`).join('');
-  state.locale = locales[0].code;
-  reloadData();
+    // Initial load
+    refreshView();
 })();
